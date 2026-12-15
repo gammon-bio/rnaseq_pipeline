@@ -4,7 +4,7 @@
 # the default triggers (code/params/input/software-env) would spuriously flag the
 # expensive `salmon_index` rule for a rebuild on ordinary re-invocations. With
 # mtime-only triggers plus the rule's ancient() inputs, the index is rebuilt ONLY
-# when its directory is missing — so the prebuilt mouse index at salmon_index/ is
+# when its directory is missing — so the prebuilt mouse index at salmon_index_2.13.0/ is
 # never rebuilt. (Edit a rule and want it to re-run? use --forcerun <rule>.)
 rerun-triggers:
   - mtime
