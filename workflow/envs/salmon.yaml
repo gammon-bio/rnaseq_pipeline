@@ -1,11 +1,10 @@
-# Pinned to salmon 1.11.4 — the version that BUILT the prebuilt mouse decoy index now in
-# shared_refs (salmon_index/versionInfo.json: salmonVersion 1.11.4, indexVersion 6).
-# salmon 1.10.x CANNOT read a 1.11.x-built index: it misreads the format and aborts at
-# load with `Exception : [std::bad_alloc]` (not an OOM). The index can't be rebuilt against
-# 1.10 because gentrome.fa.gz is no longer staged in shared_refs, so the quantifier is
-# aligned to the index. Verified: 1.11.4 quants this index cleanly (AB32_12 -> 84.5% mapping).
+# Pinned to an exact Salmon release. This line is the single source of truth for
+# the Salmon version: workflow/rules/common.smk reads it at load time and refuses
+# an index built by any other version (indexes are not portable across releases).
+# 2.x is a separate implementation that cannot read 1.x indexes; it also fixes a
+# 1.x bug that discarded some reads when the index contained genome decoys.
 channels:
   - conda-forge
   - bioconda
 dependencies:
-  - salmon=1.11.4
+  - salmon=2.13.0
