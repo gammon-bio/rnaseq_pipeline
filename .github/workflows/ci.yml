@@ -47,6 +47,12 @@ jobs:
           set -e
           Rscript -e 'files <- c("scripts/run_deseq2.R","scripts/debug_deseq2.R"); files <- files[file.exists(files)]; for (f in files) { message("Parsing ", f); parse(f) }'
 
+      - name: Check timecourse contrasts without fitting
+        run: Rscript tests/timecourse.R
+        env:
+          OPENBLAS_NUM_THREADS: "1"
+          OMP_NUM_THREADS: "1"
+
   cli-tools:
     name: CLI env smoke test
     runs-on: ubuntu-latest
@@ -114,4 +120,13 @@ jobs:
           set -e
           # target 'all' must come before the variadic --configfile flag
           micromamba run -n snakemake snakemake -n all --configfile config/config.test.yaml
-
+          mkdir -p data/fastq_c2c12
+          touch data/references/gtf/Mus_musculus.GRCm39.115.gtf
+          touch data/references/fa/gentrome.fa.gz data/references/fa/decoys.txt
+          tail -n +2 examples/sample_table_c2c12.csv | cut -d, -f1 | while read -r sample; do
+            touch "data/fastq_c2c12/${sample}_R1_001.fastq.gz" "data/fastq_c2c12/${sample}_R2_001.fastq.gz"
+          done
+          micromamba run -n snakemake snakemake -n -c 1 -p all --configfile config/config.c2c12.yaml > plan.log
+          for label in T30min T2hr interaction; do
+            grep -q "C2C12_${label}_DESeq2_full_results.csv" plan.log
+          done

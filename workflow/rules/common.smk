@@ -2,6 +2,7 @@
 
 import os
 import shutil
+import re
 
 
 # ---------------------------------------------------------------------------
@@ -51,16 +52,40 @@ def quant_files():
     return expand(os.path.join(OUT, "salmon", "{sample}", "quant.sf"), sample=SAMPLES)
 
 
-def deseq2_target():
-    pn = config["deseq2"]["project_name"]
-    return os.path.join(OUT, "deseq2", f"{pn}_DESeq2_full_results.csv")
+def timecourse_levels():
+    d = config["deseq2"]
+    times = d.get("timepoints")
+    if times is None:
+        return []
+    if not isinstance(times, list) or len(times) != 2:
+        raise ValueError("timepoints must list two ordered labels")
+    labels = times + [d.get("ref_level"), d.get("treated_level")]
+    if not all(isinstance(x, str) and re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*", x)
+               for x in labels):
+        raise ValueError("Use simple strings for timepoints, ref_level and treated_level")
+    if len({x.lower() for x in times + ["interaction"]}) != 3 or labels[2].lower() == labels[3].lower():
+        raise ValueError("Duplicate levels or reserved timepoint name 'interaction'")
+    if any(d.get(k) is not None for k in ("design", "contrast", "reduced")) or d.get("test", "Wald") != "Wald":
+        raise ValueError("timepoints requires null design/contrast/reduced and test Wald")
+    return times
+
+
+def deseq2_targets():
+    prefix = os.path.join(OUT, "deseq2", config["deseq2"]["project_name"] + "_")
+    times = timecourse_levels()
+    if not times:
+        return [prefix + "DESeq2_full_results.csv"]
+    return [prefix + label + "_" + suffix for label in times + ["interaction"]
+            for suffix in ("DESeq2_full_results.csv", "volcano_plot.pdf")] + [
+                prefix + suffix for suffix in ("report.html", "PCA_plot.pdf", "vst_norm_counts.csv",
+                                               "raw_gene_counts.csv", "gene_counts_with_symbols.csv")]
 
 
 def all_targets():
     """Default `rule all` targets: MultiQC + Salmon QC gate (+ DESeq2 unless disabled)."""
     targets = [MULTIQC_REPORT, QC_SUMMARY]
     if config["deseq2"].get("run", True):
-        targets.append(deseq2_target())
+        targets.extend(deseq2_targets())
     return targets
 
 
@@ -92,6 +117,9 @@ def deseq2_optional_args(wildcards):
         parts.append("--ref_level {}".format(d["ref_level"]))
     if d.get("contrast"):
         parts.append("--contrast {}".format(d["contrast"]))
+    times = timecourse_levels()
+    if times:
+        parts.extend(["--timepoints", ",".join(times), "--treated_level", d["treated_level"]])
     return " ".join(parts)
 
 

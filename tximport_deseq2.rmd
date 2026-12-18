@@ -17,11 +17,15 @@ params:
   test: "Wald"                      # "Wald" or "LRT"
   reduced: !r NULL                  # reduced formula string for LRT, e.g. "~ sex"
   ref_level: "control"              # reference level for group_col (skipped if absent)
+  timepoints: !r NULL
+  treated_level: !r NULL
   contrast: !r NULL                 # Wald contrast "factor,numerator,denominator"
 ---
 
 ```{r setup, include=FALSE}
 knitr::opts_chunk$set(echo = TRUE)
+multi <- !is.null(params$timepoints)
+if (multi) source("scripts/timecourse.R", local = TRUE)
 ```
 
 
@@ -158,7 +162,7 @@ if (!is.null(annot_local) && nrow(annot_local) > 0) {
 
 missing_gene_ids <- unique(annot$ensembl_gene_id[is.na(annot$external_gene_name) | annot$external_gene_name == ""])
 
-if (length(missing_gene_ids) > 0) {
+if (!multi && length(missing_gene_ids) > 0) {
   annot_remote <- tryCatch({
     message("[Rmd] Fetching missing gene annotations from Ensembl biomaRt...")
     ensembl <- useEnsembl(biomart = "genes", dataset = dataset_name)
@@ -337,7 +341,11 @@ all(colnames(txi$counts) == rownames(colData))
 message("Creating DESeq2 dataset directly from tximport object (preserves length offsets)")
 
 # Build the design formula: full --design string if provided, else ~ group_col
-if (!is.null(params$design) && nzchar(params$design)) {
+if (multi) {
+  plan <- prepare_timecourse(colData, params)
+  colData <- plan$metadata
+  design_formula <- plan$full
+} else if (!is.null(params$design) && nzchar(params$design)) {
   design_formula <- as.formula(params$design)
 } else {
   design_formula <- as.formula(paste("~", params$group_col))
@@ -382,8 +390,7 @@ if (!is.null(params$ref_level) && nzchar(params$ref_level) &&
 }
 ```
 
-#NOTE: if you have technical replicates collapse them
-```
+If you have technical replicates, collapse them before analysis.
 
 # Run DESeq
 
@@ -401,48 +408,27 @@ if (identical(params$test, "LRT")) {
   dds <- DESeq(dds)
 }
 
-# Extract results: explicit contrast if provided, else DESeq2 default
-if (!is.null(params$contrast) && nzchar(params$contrast)) {
-  contrast_vec <- trimws(strsplit(params$contrast, ",")[[1]])
-  message("[Rmd] Using contrast: ", paste(contrast_vec, collapse = " / "))
-  res <- results(dds, contrast = contrast_vec, alpha = padj_thresh)
+if (multi) {
+  result_sets <- timecourse_results(dds, plan, padj_thresh)
+  titles <- c(paste(plan$arms[2], "vs", plan$arms[1], "at", plan$times, "(Wald)"),
+              paste("Interaction (LRT) --", plan$arms[2], "vs", plan$arms[1],
+                    "effect at", plan$times[2], "minus", plan$times[1]))
 } else {
-  res <- results(dds, alpha = padj_thresh)
+  if (!is.null(params$contrast) && nzchar(params$contrast)) {
+    cv <- trimws(strsplit(params$contrast, ",")[[1]])
+    res <- results(dds, contrast = cv, alpha = padj_thresh)
+    titles <- paste0(cv[2], " vs ", cv[3], " (", cv[1], ")")
+  } else {
+    res <- results(dds, alpha = padj_thresh)
+    titles <- params$group_col
+  }
+  if (identical(params$test, "LRT")) titles <- paste0(titles, " (LRT)")
+  result_sets <- list(res)
 }
-res
-
-# baseMean = average of normalized counts
-# stat = Waldtest stats
-
-# saving DEGs to data table for further analysis and saving data_table to csv
-res_df <- as.data.frame(res)
-
-# Add gene symbols to results (merge annotation created earlier)
-# Strip version suffixes from Ensembl IDs for matching
-res_df$ensembl_gene_id <- sub("\\..*$", "", rownames(res_df))
-res_df <- dplyr::left_join(res_df, annot, by = "ensembl_gene_id")
-res_df <- res_df %>%
-  dplyr::select(ensembl_gene_id, external_gene_name, dplyr::everything())
-
-write.csv(res_df,
-          file = file.path(out_dir, paste0(file_prefix, "DESeq2_full_results.csv")),
-          row.names = FALSE)
-```
-
-# Explore results
-
-```{r}
-# res is already computed at alpha = padj_thresh above
-summary(res)
-
-# available coefficients / contrasts
 resultsNames(dds)
-
-# MA plot
-plotMA(dds)
 ```
 
-# Volcano plot
+# Results and volcano plots
 
 ```{r}
 # Make sure you have ggrepel installed
@@ -454,72 +440,88 @@ suppressPackageStartupMessages({
   library(ggrepel)
 })
 
-# Clamp padj for -log10 transformation (avoid Inf from padj = 0)
-res_df$padj_plot <- ifelse(
-  is.na(res_df$padj),
-  NA_real_,
-  pmax(res_df$padj, .Machine$double.xmin)
-)
+for (i in seq_along(result_sets)) {
+  res <- result_sets[[i]]
+  plot_title <- titles[i]
+  result_prefix <- if (multi) paste0(file_prefix, names(result_sets)[i], "_") else file_prefix
+  message(plot_title)
+  print(summary(res))
+  plotMA(res)
+  # saving DEGs to data table for further analysis and saving data_table to csv
+  res_df <- as.data.frame(res)
 
-# Filter out NA values for the plot
-volcano_data <- res_df %>% filter(!is.na(padj_plot))
+  # Add gene symbols to results (merge annotation created earlier)
+  # Strip version suffixes from Ensembl IDs for matching
+  res_df$ensembl_gene_id <- sub("\\..*$", "", rownames(res_df))
+  res_df <- dplyr::left_join(res_df, annot, by = "ensembl_gene_id")
+  res_df <- res_df %>%
+    dplyr::select(ensembl_gene_id, external_gene_name, dplyr::everything())
 
-# Add column to specify up vs downregulated
-volcano_data$diffexpressed <- "NO"
-volcano_data$diffexpressed[volcano_data$log2FoldChange >  lfc_thresh &
-                            volcano_data$padj < padj_thresh] <- "Up"
-volcano_data$diffexpressed[volcano_data$log2FoldChange < -lfc_thresh &
-                            volcano_data$padj < padj_thresh] <- "Down"
+  write.csv(res_df,
+            file = file.path(out_dir, paste0(result_prefix, "DESeq2_full_results.csv")),
+            row.names = FALSE)
+  # Clamp padj for -log10 transformation (avoid Inf from padj = 0)
+  res_df$padj_plot <- ifelse(
+    is.na(res_df$padj),
+    NA_real_,
+    pmax(res_df$padj, .Machine$double.xmin)
+  )
 
-# Gene labels (top 30) - use gene symbols if available, otherwise Ensembl ID
-volcano_data$delabel <- NA
-top_genes <- head(volcano_data[order(volcano_data$padj), ], 30)
-for (i in seq_len(nrow(top_genes))) {
-  if (!is.na(top_genes$external_gene_name[i]) &&
-      top_genes$external_gene_name[i] != "") {
-    volcano_data$delabel[which(rownames(volcano_data) ==
-                                rownames(top_genes)[i])] <-
-      top_genes$external_gene_name[i]
-  } else {
-    volcano_data$delabel[which(rownames(volcano_data) ==
-                                rownames(top_genes)[i])] <-
-      top_genes$ensembl_gene_id[i]
+  # Filter out NA values for the plot
+  volcano_data <- res_df %>% filter(!is.na(padj_plot))
+
+  # Add column to specify up vs downregulated
+  volcano_data$diffexpressed <- rep("NO", nrow(volcano_data))
+  volcano_data$diffexpressed[volcano_data$log2FoldChange >  lfc_thresh &
+                              volcano_data$padj < padj_thresh] <- "Up"
+  volcano_data$diffexpressed[volcano_data$log2FoldChange < -lfc_thresh &
+                              volcano_data$padj < padj_thresh] <- "Down"
+
+  # Gene labels (top 30) - use gene symbols if available, otherwise Ensembl ID
+  volcano_data$delabel <- rep(NA_character_, nrow(volcano_data))
+  top_genes <- head(volcano_data[order(volcano_data$padj), ], 30)
+  for (j in seq_len(nrow(top_genes))) {
+    if (!is.na(top_genes$external_gene_name[j]) &&
+        top_genes$external_gene_name[j] != "") {
+      volcano_data$delabel[which(rownames(volcano_data) ==
+                                  rownames(top_genes)[j])] <-
+        top_genes$external_gene_name[j]
+    } else {
+      volcano_data$delabel[which(rownames(volcano_data) ==
+                                  rownames(top_genes)[j])] <-
+        top_genes$ensembl_gene_id[j]
+    }
   }
+
+  volcano_plot <- ggplot(data = volcano_data,
+                         aes(x = log2FoldChange, y = -log10(padj_plot),
+                             col = diffexpressed, label = delabel)) +
+    geom_vline(xintercept = c(-lfc_thresh, lfc_thresh), col = "gray", linetype = "dashed")+
+    geom_hline(yintercept = -log10(padj_thresh), col = "gray", linetype = "dashed")+
+    geom_point(size =.5)+
+    scale_color_manual(values = c(Down = "#00AFBB", NO = "grey", Up = "red"),
+                       limits = c("Down", "NO", "Up"),
+                       labels = if (multi && names(result_sets)[i] == "interaction")
+                         c(paste("Lower log2FC at", plan$times[2]), "Below thresholds", paste("Higher log2FC at", plan$times[2]))
+                       else c("Downregulated", "Below thresholds", "Upregulated")) +
+    labs(color = if (multi && names(result_sets)[i] == "interaction") paste("log2FC change vs", plan$times[1]) else "Up vs Down", x = expression("log"[2]*"FC"), y = expression("-log"[10]*"padj")) +
+    ggtitle(plot_title) +
+    geom_text_repel(max.overlaps = Inf)
+
+  ggsave(file.path(out_dir, paste0(result_prefix, "volcano_plot.pdf")),
+         plot = volcano_plot,
+         device = pdf,
+         width = 10,
+         height = 8)
 }
-
-# Dynamic plot title from the contrast / group_col / test
-plot_title <- if (!is.null(params$contrast) && nzchar(params$contrast)) {
-  cv <- trimws(strsplit(params$contrast, ",")[[1]])
-  if (length(cv) == 3) paste0(cv[2], " vs ", cv[3], " (", cv[1], ")") else params$group_col
-} else {
-  params$group_col
-}
-if (identical(params$test, "LRT")) plot_title <- paste0(plot_title, " (LRT)")
-
-volcano_plot <- ggplot(data = volcano_data,
-                       aes(x = log2FoldChange, y = -log10(padj_plot),
-                           col = diffexpressed, label = delabel)) +
-  geom_vline(xintercept = c(-lfc_thresh, lfc_thresh), col = "gray", linetype = "dashed")+
-  geom_hline(yintercept = -log10(padj_thresh), col = "gray", linetype = "dashed")+
-  geom_point(size =.5)+
-  scale_color_manual(values = c("#00AFBB", "grey", "red"),
-                     labels = c("Downregulated", "Not Significant", "Upregulated")) +
-  labs(color = 'Up vs Down', x = expression("log"[2]*"FC"), y = expression("-log"[10]*"padj")) +
-  ggtitle(plot_title) +
-  geom_text_repel(max.overlaps = Inf)
-
-ggsave(file.path(out_dir, paste0(file_prefix, "volcano_plot.pdf")), 
-       plot = volcano_plot,
-       device = pdf,
-       width = 10,
-       height = 8)
 ```
 
 # VST normalized count files and PCA plot
 
 ```{r}
+pca_group <- if (multi) ".cell" else params$group_col
 vsd <- vst(dds, blind = FALSE)
-plotPCA(vsd, intgroup = params$group_col)
+plotPCA(vsd, intgroup = pca_group)
 
 # Add gene symbols to VST normalized counts
 vst_counts <- as.data.frame(assay(vsd))
@@ -532,11 +534,11 @@ write.csv(vst_counts,
           file = file.path(out_dir, paste0(file_prefix, "vst_norm_counts.csv")),
           row.names = FALSE)
 
-pca_plot <- plotPCA(vsd, intgroup = params$group_col)
-pca_data <- plotPCA(vsd, intgroup = params$group_col, returnData = TRUE)
-group_counts <- table(pca_data[[params$group_col]])
+pca_plot <- plotPCA(vsd, intgroup = pca_group)
+pca_data <- plotPCA(vsd, intgroup = pca_group, returnData = TRUE)
+group_counts <- table(pca_data[[pca_group]])
 
-if (length(group_counts) > 0 && all(group_counts >= 3)) {
+if (length(group_counts) > 0 && all(group_counts >= 4)) {
   ellipse_plot <- pca_plot + stat_ellipse(linetype = 3)
   pca_plot <- tryCatch({
     ggplot2::ggplot_build(ellipse_plot)
@@ -546,7 +548,7 @@ if (length(group_counts) > 0 && all(group_counts >= 3)) {
     pca_plot
   })
 } else {
-  message("[Rmd] Skipping PCA ellipses because each group needs at least 3 samples. Group sizes: ",
+  message("[Rmd] Skipping PCA ellipses because each group needs at least 4 samples. Group sizes: ",
           paste(names(group_counts), group_counts, sep = "=", collapse = ", "))
 }
 
@@ -557,9 +559,9 @@ ggsave(file.path(out_dir, paste0(file_prefix, "PCA_plot.pdf")),
        height = 5)
 ```
 
-# Enricher
+# Enricher (single-result mode only)
 
-```{r}
+```{r, eval=is.null(params$timepoints)}
 
 # libraries
 suppressPackageStartupMessages({

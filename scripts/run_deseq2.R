@@ -67,6 +67,10 @@ option_list <- list(
               help = "Reduced model formula for LRT, e.g. '~ sex' (required when --test LRT)"),
   make_option(c("--ref_level"), type = "character", default = "control",
               help = "Reference level for group_col [default %default]"),
+  make_option(c("--timepoints"), type = "character", default = NULL,
+              help = "Two ordered timepoint levels, comma-separated. Enables 2x2 mode."),
+  make_option(c("--treated_level"), type = "character", default = NULL,
+              help = "Treatment level for 2x2 mode"),
   make_option(c("--contrast"), type = "character", default = NULL,
               help = "Wald contrast as 'factor,numerator,denominator'")
 )
@@ -94,6 +98,8 @@ params <- list(
   test         = opt$test,
   reduced      = opt$reduced,
   ref_level    = opt$ref_level,
+  timepoints   = opt$timepoints,
+  treated_level = opt$treated_level,
   contrast     = opt$contrast
 )
 
@@ -143,6 +149,8 @@ message(paste(param_strings, collapse = "\n"))
 tryCatch({
   rmarkdown::render(
     input = rmd_path,
+    output_file = if (!is.null(opt$timepoints)) paste0(opt$project_name, "_report.html") else NULL,
+    output_dir = if (!is.null(opt$timepoints)) normalizePath(opt$out_dir) else NULL,
     params = params,
     envir = new.env(),
     quiet = FALSE

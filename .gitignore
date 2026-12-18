@@ -5,6 +5,7 @@ salmon_index/
 
 # Data (raw FASTQs and downloaded references)
 data/fastq/*
+data/fastq_c2c12/
 data/references/*
 !data/fastq/.gitkeep
 !data/references/.gitkeep
@@ -37,3 +38,6 @@ resources/
 
 # Snakemake controller env lock (optional)
 environment-snakemake.lock.yml
+
+# Local study configurations
+config/*.local.yaml

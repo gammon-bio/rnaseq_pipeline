@@ -1,0 +1,13 @@
+sample,condition,timepoint,plate
+control_T30min_1,control,T30min,P1
+control_T30min_2,control,T30min,P1
+control_T30min_3,control,T30min,P1
+protein_T30min_1,protein,T30min,P1
+protein_T30min_2,protein,T30min,P1
+protein_T30min_3,protein,T30min,P1
+control_T2hr_1,control,T2hr,P2
+control_T2hr_2,control,T2hr,P2
+control_T2hr_3,control,T2hr,P2
+protein_T2hr_1,protein,T2hr,P2
+protein_T2hr_2,protein,T2hr,P2
+protein_T2hr_3,protein,T2hr,P2
