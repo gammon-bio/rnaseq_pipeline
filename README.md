@@ -243,6 +243,53 @@ Rscript scripts/run_deseq2.R \
 
 > **Note:** For LRT, the reported p-value/padj is the likelihood-ratio test across the dropped term(s), while `log2FoldChange` corresponds to the chosen contrast/coefficient.
 
+#### Two treatments at two timepoints in one run
+
+Use [config/config.c2c12.yaml](config/config.c2c12.yaml) as an override and
+[examples/sample_table_c2c12.csv](examples/sample_table_c2c12.csv) as a template.
+Copy the table to a private `*_sample_info.csv`, replace the example IDs with
+the exact FASTQ sample prefixes, and point `deseq2.sample_table` to that file.
+Check the mouse reference paths and use a fresh output directory for each study.
+The example reads `data/fastq_c2c12/` and writes `out/c2c12/`.
+
+```bash
+# Plan only, using the example paths
+snakemake -n -c 1 all --configfile config/config.c2c12.yaml
+```
+
+Set `timepoints: [T30min, T2hr]`, `group_col: condition`, `ref_level: control`
+and `treated_level: protein`. The equivalent extra R wrapper flags are
+`--timepoints T30min,T2hr --group_col condition --ref_level control --treated_level protein`.
+Leave `design`, `contrast` and `reduced` null and `test` at Wald.
+Omit `timepoints` to keep the existing single-result Wald or LRT workflow.
+
+This mode requires a `timepoint` column and two treatment levels, with at least
+two independent biological samples per cell. It fits `~ timepoint * condition`
+and reuses size factors or normalization offsets for the LRT. The LRT is a second
+full `DESeq()` fit, so outlier handling matches the Wald results at any group size.
+Each row below produces a separate `<project>_<label>_DESeq2_full_results.csv`
+and volcano PDF. Adjusted p-values are calculated separately within each table.
+
+| Label | Test | Signed log2 fold change |
+|---|---|---|
+| T30min | Wald | Protein vs control at 30 min |
+| T2hr | Wald | Protein vs control at 2 hr |
+| interaction | LRT against `~ timepoint + condition` | 2 hr treatment effect minus 30 min treatment effect |
+
+The interaction has one degree of freedom. A positive value means the signed
+log2 fold change is higher at the second timepoint. With one plate per timepoint,
+plate and time coincide. Within-plate comparisons use independent samples.
+The interaction cannot separate a time-dependent response from a plate-specific
+treatment response. The plate column records provenance and is excluded from
+the fit. Replicate numbers alone do not establish pairing.
+
+Raw counts, VST, four-group PCA and an HTML report are shared. This mode uses
+local GTF annotations and skips external BioMart and Enrichr calls. The default
+Snakemake profile uses timestamps, so use a fresh project prefix or output
+directory when changing contrast settings. Run `Rscript tests/timecourse.R` for
+the offline design and sign checks, and `Rscript tests/timecourse_deseq2.R` (needs
+DESeq2) to compare the results with independently coded DESeq2 fits.
+
 ### DESeq2 outputs
 
 All outputs are written to `out/deseq2/` with your `--project_name` as prefix:

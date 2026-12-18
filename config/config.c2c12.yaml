@@ -1,0 +1,16 @@
+# Override config/config.yaml. Replace the example sample IDs before use.
+fastq_dir: data/fastq_c2c12
+out_dir: out/c2c12
+threads: 4
+deseq2:
+  run: true
+  sample_table: examples/sample_table_c2c12.csv
+  project_name: C2C12
+  group_col: condition
+  ref_level: control
+  treated_level: protein
+  timepoints: [T30min, T2hr]
+  design: null
+  contrast: null
+  test: Wald
+  reduced: null

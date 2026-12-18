@@ -1,6 +1,6 @@
 """tximport + DESeq2 differential expression.
 
-Wraps the existing scripts/run_deseq2.R (-> tximport_deseq2.rmd) unchanged, so the
+Wraps the existing scripts/run_deseq2.R (-> tximport_deseq2.rmd), so the
 full multi-factor / LRT feature set is preserved. All DE settings come from the
 config `deseq2:` block; optional flags (design/test/reduced/ref_level/contrast) are
 assembled by deseq2_optional_args() and omitted when null.
@@ -13,7 +13,7 @@ rule deseq2:
         sample_table=config["deseq2"]["sample_table"],
         gtf=config["gtf"],
     output:
-        deseq2_target(),
+        deseq2_targets(),
     params:
         quant_dir=os.path.join(OUT, "salmon"),
         out_dir=os.path.join(OUT, "deseq2"),
