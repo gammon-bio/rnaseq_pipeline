@@ -22,7 +22,7 @@ jobs:
         run: |
           set -e
           shopt -s nullglob
-          files=(scripts/*.sh salmon_pipeline.sh)
+          files=(scripts/*.sh tests/*.sh salmon_pipeline.sh)
           if [ ${#files[@]} -gt 0 ]; then
             for f in "${files[@]}"; do
               echo "Checking syntax: $f"
@@ -30,11 +30,14 @@ jobs:
             done
           fi
 
+      - name: Pipeline index safety (stub tools)
+        run: bash tests/test_pipeline_index_safety.sh
+
       - name: Shellcheck (non-fatal)
         run: |
           set +e
           shopt -s nullglob
-          files=(scripts/*.sh salmon_pipeline.sh)
+          files=(scripts/*.sh tests/*.sh salmon_pipeline.sh)
           if [ ${#files[@]} -gt 0 ]; then
             shellcheck -S warning -x "${files[@]}" || true
           fi
@@ -82,6 +85,27 @@ jobs:
           micromamba run -n rnaseq bash -lc 'fasterq-dump --version' || true
           micromamba run -n rnaseq bash -lc 'pigz --version' || true
 
+      - name: Salmon version equals the pin
+        shell: bash -l {0}
+        run: |
+          set -e
+          pin_re='s/^[[:space:]]*-[[:space:]]*salmon=\([0-9][^[:space:]#]*\).*/\1/p'
+          pin=$(sed -n "$pin_re" workflow/envs/salmon.yaml)
+          env_pin=$(sed -n "$pin_re" environment.yml)
+          have=$(micromamba run -n rnaseq salmon --version 2>&1 | awk '$1 == "salmon" {print $2; exit}')
+          echo "pin=${pin} environment.yml=${env_pin} installed=${have}"
+          test -n "${pin}"
+          test "${env_pin}" = "${pin}"
+          test "${have}" = "${pin}"
+
+      - name: Index version guard (fake index dirs)
+        shell: bash -l {0}
+        run: micromamba run -n rnaseq bash tests/test_check_salmon_index.sh
+
+      - name: Decoy regression script unit tests
+        shell: bash -l {0}
+        run: micromamba run -n rnaseq python -m unittest discover -s tests -p 'test_*.py' -v
+
   snakemake:
     name: Snakemake DAG dry-run
     runs-on: ubuntu-latest
@@ -108,6 +132,10 @@ jobs:
           touch data/fastq/SRR1039513_R1_001.fastq.gz data/fastq/SRR1039513_R2_001.fastq.gz
           touch data/references/gtf/Homo_sapiens.GRCh38.115.gtf
           touch data/references/fa/Homo_sapiens.GRCh38.cdna.all.fa.gz
+
+      - name: Load-time index version guard (fake index dirs)
+        shell: bash -l {0}
+        run: micromamba run -n snakemake bash tests/test_snakemake_index_guard.sh
 
       - name: Snakemake lint (non-fatal)
         shell: bash -l {0}

@@ -2,10 +2,10 @@
 # Merged on top of config/config.yaml via: --configfile config/config.test.yaml
 #
 # IMPORTANT: writes the test index to a SEPARATE path, so the prebuilt MOUSE
-# decoy index at salmon_index/ is never touched.
+# decoy index at salmon_index_2.13.0/ is never touched.
 
 # --- Salmon index: separate human cDNA-only index ---
-salmon_index: resources/salmon_index_gse52778_cdna
+salmon_index: resources/salmon_index_2.13.0_gse52778_cdna
 decoy_aware: false
 transcriptome: data/references/fa/Homo_sapiens.GRCh38.cdna.all.fa.gz
 

@@ -6,7 +6,7 @@ dependencies:
   - python=3.11
   - fastp
   - fastqc
-  # Pinned to 1.11.x to match the prebuilt mouse decoy index (salmon_index, indexVersion 6).
-  # salmon 1.10.x cannot read a 1.11-built index (aborts with std::bad_alloc). See workflow/envs/salmon.yaml.
-  - salmon=1.11
+  # Exact pin; keep equal to workflow/envs/salmon.yaml. Indexes only work with the
+  # Salmon version that built them (see scripts/check_salmon_index.sh).
+  - salmon=2.13.0
   - multiqc

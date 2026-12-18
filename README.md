@@ -28,7 +28,7 @@ mamba env create -f environment-snakemake.yml
 conda activate snakemake
 ```
 
-**Register the prebuilt mouse decoy index** so Snakemake treats it as up-to-date and **never** rebuilds it (run once, from the repo root):
+**Register the prebuilt mouse decoy index** (built by the pinned Salmon, at `salmon_index_2.13.0/`) so Snakemake treats it as up-to-date and **never** rebuilds it (run once, from the repo root):
 ```bash
 snakemake --sdm conda --conda-frontend mamba --touch salmon_index
 ```
@@ -59,7 +59,16 @@ snakemake clean      # removes ONLY out/ and logs/ — never references, raw FAS
 
 **Configuration:** settings live in `config/config.yaml`. The DESeq2 multi-factor / LRT options live under the `deseq2:` block (`design`, `test`, `reduced`, `ref_level`, `contrast`, `group_col`, `project_name`, `padj_thresh`, `lfc_thresh`) and are passed through to the existing `scripts/run_deseq2.R` unchanged.
 
-> **Index protection:** the prebuilt mouse decoy index at `salmon_index/` is protected — the index rule uses `ancient()` inputs and a `protected()` output, and you register it once with `--touch`. A bundled workflow profile (`workflow/profiles/default/`, auto-loaded) sets `rerun-triggers: mtime`, so Snakemake rebuilds the index **only** when its directory is actually missing — never because unrelated rule code or params changed. The GSE52778 test below builds a **separate** human index at `resources/salmon_index_gse52778_cdna/`, so `salmon_index/` is never overwritten.
+> **Index protection:** the prebuilt mouse decoy index at `salmon_index_2.13.0/` is protected — the index rule uses `ancient()` inputs and a `protected()` output, and you register it once with `--touch`. A bundled workflow profile (`workflow/profiles/default/`, auto-loaded) sets `rerun-triggers: mtime`, so Snakemake rebuilds the index **only** when its directory is actually missing — never because unrelated rule code or params changed. The GSE52778 test below builds a **separate** human index at `resources/salmon_index_2.13.0_gse52778_cdna/`, so `salmon_index_2.13.0/` is never overwritten.
+
+> **Index version guard:** Salmon is pinned to an exact release (2.13.0) in `workflow/envs/salmon.yaml`, and an index only works with the release that built it. When the workflow loads it refuses an existing `salmon_index` built by any other version (read from the index's `info.json` / `versionInfo.json`), before any trimming starts; a missing index is simply built. `salmon_quant` and `salmon_pipeline.sh` re-check with `scripts/check_salmon_index.sh <index_dir>`, which compares the index with the `salmon` on PATH (this also catches running without `--sdm conda`).
+
+### Migrating from Salmon 1.x
+
+- **Old indexes cannot be read.** Salmon 2.x is a new implementation and does not load 1.x indexes. Build a new index with 2.13.0, or link one that was built by 2.13.0, at `salmon_index_2.13.0/` (or set `salmon_index` in your config). Keep the old index where it is; nothing here deletes it.
+- **Requantify decoy-aware 1.x results.** Salmon 1.11.x and 1.12.x could discard reads when the index contained genome decoys, mostly from minus-strand genes. Quantifications from decoy-aware 1.11.x/1.12.x runs should be redone with 2.13.0. `scripts/check_decoy_regression.py` compares per-gene reads from the same sample quantified with and without decoys to confirm a Salmon build is not affected.
+- **Existing output folders are not requantified automatically.** Reruns are triggered by file times only, so old `quant.sf` files count as up to date (the workflow prints a warning when it finds them). Use a new `out_dir`, or run once with `--forcerun salmon_quant`.
+- **Flags:** `--validateMappings` is dropped (accepted but has no effect in 2.x). `-l A` and `--gcBias` are unchanged. Always pass `-p`: in 2.x `-p 0` (the default) means all cores.
 
 ### GSE52778 smoke test (Snakemake)
 
@@ -135,7 +144,7 @@ THREADS=8 bash salmon_pipeline.sh all
 
 **Performance note:** Pipeline uses fastp for trimming (~5x faster than Trimmomatic) with automatic adapter detection, poly-G tail trimming, and comprehensive HTML/JSON QC reports. Raw FastQC is skipped since fastp handles all QC issues (adapters, quality, poly-G); post-trim FastQC + Salmon metrics provide sufficient validation.
 
-**Salmon index:** `salmon_pipeline.sh` auto-detects `gentrome.fa.gz` + `decoys.txt` in `data/references/fa/` and builds a decoy-aware index (`salmon index -t gentrome.fa.gz -d decoys.txt -k 31`), falling back to a transcriptome-only index when those files are absent. If you previously built a non-decoy `salmon_index/`, the script detects it (via `info.json` `num_decoys: 0`) and automatically rebuilds it once decoy references are present.
+**Salmon index:** `salmon_pipeline.sh` auto-detects `gentrome.fa.gz` + `decoys.txt` in `data/references/fa/` and builds a decoy-aware index (`salmon index -t gentrome.fa.gz -d decoys.txt -k 31`), falling back to a transcriptome-only index when those files are absent. The index lives at `salmon_index_2.13.0/` (the version the script pins). Before trimming and again before quantifying, the script checks the `salmon` on PATH and the index version with `scripts/check_salmon_index.sh`, and stops on any mismatch. If you previously built a non-decoy `salmon_index_2.13.0/`, the script detects it (via `info.json` `num_decoys: 0`) and automatically rebuilds it once decoy references are present; it never deletes an index built by another Salmon version.
 
 Pipeline outputs:
 - `out/trimmed/` — Trimmed read pairs (fastp output)
@@ -478,6 +487,8 @@ Rscript scripts/run_deseq2.R \
 │   ├── fetch_test_fastqs.sh (fetch FASTQs from GEO/SRA)
 │   ├── rename_fastqs.sh (standardize FASTQ naming)
 │   ├── check_salmon_qc.py (verify Salmon mapping rates)
+│   ├── check_salmon_index.sh (index built by the same Salmon version as the one on PATH?)
+│   ├── check_decoy_regression.py (per-gene reads with vs without decoys)
 │   ├── run_deseq2.R (wrapper for DESeq2 analysis)
 │   └── debug_deseq2.R (utility script)
 │

@@ -11,7 +11,10 @@ threads: 8
 # PREBUILT MOUSE decoy-aware index. Inputs are ancient() and the output is
 # protected(); registered as up-to-date via `snakemake --touch salmon_index`,
 # so the salmon_index rule is SKIPPED whenever this directory already exists.
-salmon_index: salmon_index
+# The directory name carries the Salmon version that built it; the workflow
+# refuses (at load) an index built by any version other than the one pinned in
+# workflow/envs/salmon.yaml. 1.x indexes cannot be read by Salmon 2.x.
+salmon_index: salmon_index_2.13.0
 decoy_aware: true
 gentrome: data/references/fa/gentrome.fa.gz
 decoys: data/references/fa/decoys.txt
@@ -24,7 +27,7 @@ gtf: data/references/gtf/Mus_musculus.GRCm39.115.gtf
 # --- tool parameters (mirror salmon_pipeline.sh) ---
 fastp_extra: "--trim_poly_g --qualified_quality_phred 20 --length_required 36"
 salmon_libtype: "A"
-salmon_extra: "--gcBias --validateMappings"
+salmon_extra: "--gcBias"
 min_mapping_rate: 0.6
 
 # --- differential expression (wraps scripts/run_deseq2.R unchanged) ---
